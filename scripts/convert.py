@@ -4,8 +4,9 @@
         --precision fp32 int8w
 
 Precisions:
-  fp32     Float model, the reference. On GPU, LiteRT computes in FP16 by
-           default anyway, so there is no separate FP16 file.
+  fp32     Float model, the reference.
+  fp16     Weights stored as FP16 (~1/2 file size, near-lossless); the runtime
+           still computes in float (GPU delegates already run FP16 math).
   int8w    INT8 weights, float activations. ~1/4 file size; on GPU the weights
            are expanded back to float, so it saves memory/download, not compute.
   int8     Full INT8 weights + activations (calibrated). Fastest on CPU/NPU,
@@ -69,7 +70,12 @@ def calibration_set(calib_npz, batch, steps, augment=False):
 def quantize(float_path, out_path, precision, calib):
     from ai_edge_quantizer import quantizer, recipe
     qt = quantizer.Quantizer(float_path)
-    if precision == "int8w":
+    if precision == "fp16":
+        from ai_edge_quantizer import qtyping
+        qt.add_weight_only_config(regex=".*", operation_name=qtyping.TFLOperationName.ALL_SUPPORTED,
+                                  num_bits=16, algorithm_key="float_casting")
+        result = qt.quantize()
+    elif precision == "int8w":
         qt.load_quantization_recipe(recipe.weight_only_wi8_afp32())
         result = qt.quantize()
     else:
@@ -85,7 +91,7 @@ def main():
     ap.add_argument("--out-dir", default="models")
     ap.add_argument("--batch", type=int, default=1, help="fixed batch size baked into the model")
     ap.add_argument("--precision", nargs="+", default=["fp32", "int8w"],
-                    choices=["fp32", "int8w", "int8"])
+                    choices=["fp32", "fp16", "int8w", "int8"])
     ap.add_argument("--calib", help="npz from infer.py --dump-calib (for --precision int8)")
     ap.add_argument("--calib-steps", type=int, default=64)
     ap.add_argument("--augment-calib", action="store_true",
